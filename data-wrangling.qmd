@@ -3,110 +3,189 @@ title: "Data Wrangling"
 format: html
 ---
 
-Run the code chunks in this file to wrangle the data for the app. 
+Run this notebook to build `data/app_data.rds`, the single data file the app reads.
+It contains three pieces:
 
-## Chunk 1
+- `countries`: one simplified polygon per country (stored **once**, not once per year)
+- `panel`: a plain country-year data frame with the V-Dem indicators and GDP
+- `meta`: provenance (data versions, coverage, build date) shown in the app
+
+Re-run it whenever a new V-Dem release comes out (usually each March): update the
+`vdemdata` package from GitHub first with
+`pak::pak("vdeminstitute/vdemdata")`.
+
+## 1. V-Dem indicators
 
 ```{r}
-# Download the selected indicators for the post-1990 period.
 library(vdemdata)
 library(dplyr)
-library(readr)
 library(countrycode)
 
+first_year <- 1990
+
+indicators <- c(
+  "v2x_polyarchy", "v2x_libdem", "v2x_partipdem", "v2x_delibdem",
+  "v2x_egaldem", "v2x_civlib", "v2x_rule", "v2xnp_client",
+  "v2xnp_regcorr", "v2x_gender"
+)
+
+region_labels <- c(
+  "1" = "Eastern Europe & Central Asia",
+  "2" = "Latin America & Caribbean",
+  "3" = "Middle East & North Africa",
+  "4" = "Sub-Saharan Africa",
+  "5" = "Western Europe & North America",
+  "6" = "Asia & Pacific"
+)
+
 vdem_df <- vdem |>
-  filter(year >= 1990) |>
-  select(
-    country_name,
-    country_id,
-    year, 
-    v2x_polyarchy,
-    v2x_libdem,
-    v2x_partipdem,
-    v2x_delibdem,
-    v2x_egaldem,
-    v2x_civlib,
-    v2x_rule,
-    v2xnp_client,
-    v2xnp_regcorr,
-    v2x_gender,
-    e_gdppc,
-    region = e_regionpol_6C) |>
-    mutate(gdp_pc = scales::dollar_format()(e_gdppc*1000),
-           e_gdppc = e_gdppc*1000) |>
-    mutate(
-    region = case_match(region,
-                     1 ~ "Eastern Europe", 
-                     2 ~ "Latin America",  
-                     3 ~ "Middle East",   
-                     4 ~ "Africa", 
-                     5 ~ "The West", 
-                     6 ~ "Asia")
-  ) |>
-  # add iso3c code
-  mutate(iso3c = countrycode(sourcevar = country_id, 
-        origin = "vdem",         
-        destination = "wb"))  |> 
-  relocate(iso3c, .after = country_id) 
-
-glimpse(vdem_df)
-
-#write_rds(vdem_tbl, "vdem_trends.rds")
-```
-
-## Chunk 2 
-
-```{r}
-# Now merge these data with country shapes from `rnaturalearth`.
-library(rnaturalearth)
-library(sf)
-library(dplyr)
-library(tidyr)
-
-# Load world boundaries
-world <- ne_countries(scale = "medium", returnclass = "sf") |> 
-  select(iso_a3, geometry) |> 
-  filter(iso_a3 != "ATA") |>
-  rename(iso3c = iso_a3)
-
-# Expand vdem_df to include all country-year combinations
-years <- seq(min(vdem_df$year), max(vdem_df$year))
-countries <- unique(world$iso3c)
-
-expanded_vdem_df <- expand.grid(iso3c = countries, year = years) |> 
-  left_join(vdem_df, by = c("iso3c", "year"))
-
-# Join with world boundaries and abbreviate country names
-vdem_data <- left_join(world, expanded_vdem_df, by = "iso3c") |>
-  mutate(country_name = if_else(iso3c == "GRL", "Greenland", country_name)) |>
-  mutate(country_name = if_else(iso3c == "SSD", "South Sudan", country_name)) |>
-  mutate(country_name = if_else(country_name == "North Macedonia", "N. Macedonia", country_name)) |> 
-  mutate(country_name = if_else(country_name == "Bosnia and Herzegovina", "BiH", country_name)) |>
-  mutate(country_name = if_else(country_name == "Dominican Republic", "Dominican Rep.", country_name)) |>
-  mutate(country_name = if_else(country_name == "Trinidad and Tobago", "T&T", country_name)) |>
-  mutate(country_name = if_else(country_name == "United Arab Emirates", "UAE", country_name)) |>
-  mutate(country_name = if_else(country_name == "Palestine/Gaza", "Palestine", country_name)) |>
-  mutate(country_name = if_else(country_name == "Equitorial Guinea", "Eq. Guinea", country_name)) |>
-  mutate(country_name = if_else(country_name == "Republic of the Congo", "Congo-Brazzaville", country_name)) |>
-  mutate(country_name = if_else(country_name == "Democratic Republic of the Congo", "DRC", country_name)) |>
-  mutate(country_name = if_else(country_name == "Central African Republic", "CAR", country_name)) |>
-  mutate(country_name = if_else(country_name == "Sao Tome and Principe", "STP", country_name)) |>
-  mutate(country_name = if_else(country_name == "United States of America", "United States", country_name)) |>
-  mutate(country_name = if_else(country_name == "Burma/Myanmar", "Myanmar", country_name)) |>
-  mutate(country_name = if_else(country_name == "Papua New Guinea", "PNG", country_name)) 
-  
-# Replace missing e_gdppc and gdp_pc values with previous year's values
-# Note: could try solving this issue by mergin WB data instead
-vdem_data <- vdem_data |> 
-  group_by(iso3c) |> 
+  filter(year >= first_year) |>
+  select(country_name, country_id, year, all_of(indicators),
+         region = e_regionpol_6C) |>
   mutate(
-    e_gdppc = if (any(!is.na(e_gdppc))) zoo::na.locf(e_gdppc, na.rm = FALSE) else e_gdppc,
-    gdp_pc = if (any(!is.na(gdp_pc))) zoo::na.locf(gdp_pc, na.rm = FALSE) else gdp_pc
-  ) |> 
+    region = unname(region_labels[as.character(region)]),
+    iso3c  = countrycode(country_id, origin = "vdem", destination = "wb",
+                         warn = FALSE),
+    # Units the World Bank does not code but Natural Earth draws
+    iso3c  = case_when(
+      country_name == "Somaliland" ~ "SOL",
+      .default = iso3c
+    )
+  ) |>
+  # Drops historical/sub-national units with no modern polygon
+  # (German Democratic Republic, South Yemen, Zanzibar, Palestine/West Bank)
+  filter(!is.na(iso3c))
+
+# A country's region can be missing in some years (e.g. South Sudan pre-2011);
+# fill it from the country's other years so every row has one region.
+vdem_df <- vdem_df |>
+  group_by(iso3c) |>
+  mutate(region = first(na.omit(region))) |>
   ungroup()
 
+stopifnot(!anyDuplicated(vdem_df[c("iso3c", "year")]))
+glimpse(vdem_df)
+```
 
-glimpse(vdem_data)
+## 2. GDP per capita (World Bank)
 
-write_rds(vdem_data, "vdem_data.rds")
+V-Dem's own GDP series (`e_gdppc`) ends in 2019, so GDP comes from the World Bank
+World Development Indicators: GDP per capita, PPP (constant international $).
+Missing years are left missing rather than carried forward.
+
+```{r}
+library(WDI)
+
+gdp_indicator <- "NY.GDP.PCAP.PP.KD"
+
+wdi_df <- WDI(indicator = c(gdp_pc = gdp_indicator),
+              start = first_year, end = max(vdem_df$year)) |>
+  select(iso3c, year, gdp_pc) |>
+  filter(!is.na(iso3c), iso3c != "")
+
+vdem_df <- vdem_df |>
+  left_join(wdi_df, by = c("iso3c", "year"))
+
+# Coverage check: share of V-Dem countries with GDP, by year
+vdem_df |>
+  group_by(year) |>
+  summarize(share_with_gdp = mean(!is.na(gdp_pc))) |>
+  tail()
+```
+
+## 3. Display names
+
+Full names are used in tooltips; short names keep the ranking chart's axis readable.
+
+```{r}
+short_names <- c(
+  "North Macedonia"                  = "N. Macedonia",
+  "Bosnia and Herzegovina"           = "BiH",
+  "Dominican Republic"               = "Dominican Rep.",
+  "Trinidad and Tobago"              = "T&T",
+  "United Arab Emirates"             = "UAE",
+  "Equatorial Guinea"                = "Eq. Guinea",
+  "Republic of the Congo"            = "Congo-Brazzaville",
+  "Democratic Republic of the Congo" = "DR Congo",
+  "Central African Republic"         = "CAR",
+  "Sao Tome and Principe"            = "São Tomé & P.",
+  "United States of America"         = "United States",
+  "Papua New Guinea"                 = "PNG",
+  "Burma/Myanmar"                    = "Myanmar"
+)
+
+panel <- vdem_df |>
+  mutate(
+    short_name = coalesce(unname(short_names[country_name]), country_name),
+    country_name = case_when(
+      country_name == "United States of America" ~ "United States",
+      country_name == "Burma/Myanmar"            ~ "Myanmar",
+      .default = country_name
+    )
+  ) |>
+  select(iso3c, country_name, short_name, region, year,
+         all_of(indicators), gdp_pc) |>
+  arrange(country_name, year)
+```
+
+## 4. Country polygons
+
+Natural Earth codes France and Norway as `-99` in `iso_a3`, so we key on
+`iso_a3_eh` and patch the few remaining special cases.
+
+```{r}
+library(rnaturalearth)
+library(sf)
+
+countries <- ne_countries(scale = "medium", returnclass = "sf") |>
+  filter(admin != "Antarctica") |>
+  mutate(iso3c = case_when(
+    adm0_a3 == "KOS" ~ "XKX",  # Kosovo (World Bank code)
+    adm0_a3 == "SOL" ~ "SOL",  # Somaliland
+    adm0_a3 == "CYN" ~ "CYN",  # Northern Cyprus (no V-Dem series)
+    adm0_a3 == "KAS" ~ "KAS",  # Siachen Glacier
+    .default = iso_a3_eh
+  )) |>
+  select(map_id = adm0_a3, iso3c, ne_name = name_long)
+
+# Simplify in planar lon/lat: spherical (s2) simplification can join rings
+# across the antimeridian and draw a band across the whole web map.
+sf_use_s2(FALSE)
+countries <- countries |>
+  st_make_valid() |>
+  st_simplify(preserveTopology = TRUE, dTolerance = 0.02) |>  # degrees
+  suppressWarnings()  # "dTolerance needs to be in decimal degrees": it is
+sf_use_s2(TRUE)
+
+# Simplification collapses a few micro-states (Vatican, Tuvalu, ...) to empty
+# geometry collections; none are V-Dem countries, so drop them.
+countries <- countries |>
+  filter(st_geometry_type(geometry) %in% c("POLYGON", "MULTIPOLYGON")) |>
+  st_cast("MULTIPOLYGON")
+
+stopifnot(!anyDuplicated(countries$map_id))
+
+# Every V-Dem country should have a polygon
+missing_geo <- setdiff(unique(panel$iso3c), countries$iso3c)
+missing_geo
+```
+
+## 5. Save
+
+```{r}
+meta <- list(
+  vdem_version = as.character(packageVersion("vdemdata")),
+  first_year   = min(panel$year),
+  last_year    = max(panel$year),
+  gdp_source   = paste("World Bank WDI", gdp_indicator),
+  gdp_last_year = max(panel$year[!is.na(panel$gdp_pc)]),
+  built        = Sys.Date()
+)
+
+dir.create("data", showWarnings = FALSE)
+readr::write_rds(list(countries = countries, panel = panel, meta = meta),
+                 "data/app_data.rds", compress = "xz")
+
+str(meta)
+file.size("data/app_data.rds") / 1e6  # MB
 ```
