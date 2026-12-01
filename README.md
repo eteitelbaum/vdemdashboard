@@ -2,31 +2,62 @@
 
 ## About the App
 
-The V-Dem Democracy Indicators Visualization App is an interactive tool designed to explore and visualize a selection of democracy and related indicators.Here are some of its key features: 
+An interactive dashboard for exploring democracy and related indicators from the
+[Varieties of Democracy (V-Dem) Project](https://www.v-dem.net/), built with Shiny and
+[bslib](https://rstudio.github.io/bslib/).
 
-- **Interactive Map:** Visualize democracy indicators by country with a clickable leaflet map.
-- **Regional Focus:** Filter data to view regional or global averages with interactive plotly charts.
-- **Time Series Analysis:** Explore trends over time with an interactive year slider.
-- **Multiple Indicators:** Includes the five primary V-Dem democracy indexes plus civil liberties, rule of law, clientelism, corruption, and women's empowerment.
+- **Interactive map:** a choropleth on a fixed 0–1 scale, so colours are comparable across years. Click a country to focus on it.
+- **Headline numbers:** value boxes for the current score, the 10-year change, and the global rank or regional leader.
+- **Trends:** a country's trajectory against its regional and world averages.
+- **Rankings:** countries in a region, or the regional averages. Click a bar to drill in.
+- **Democracy and income:** each indicator plotted against GDP per capita (World Bank, PPP).
+- **Table and CSV download** for the current view, plus light and dark modes.
+- **Indicators:** the five V-Dem high-level democracy indices plus civil liberties, rule of law, clientelism, corruption and women's empowerment, 1990–2025 (V-Dem v16).
 
 ## Using the App
 
-1. **Select a Year:** Use the slider to choose the year of interest.
-2. **Choose an Indicator:** Select a democracy indicator from the dropdown menu.
-3. **Pick a Region:** Choose a specific region or opt for a global view.
-4. **Explore the Data:** Click on the map for country-specific trends or view the charts for broader analysis.
+1. **Pick a year** with the slider, or press ▶ to animate.
+2. **Choose an indicator** and, optionally, **a region**.
+3. **Select a country** by clicking the map, a bar or a point, or by searching in the sidebar. Use *Clear country* to go back.
+
+## Project structure
+
+```
+app.R                 # data loading, page layout, sidebar, value boxes, shared state
+R/                    # sourced automatically by Shiny
+  indicators.R        # indicator metadata and formatting helpers
+  theme.R             # bslib theme + light/dark chart colour tokens
+  mod_map.R           # leaflet map (restyled in place via leafletProxy)
+  mod_trend.R         # trend line chart
+  mod_ranking.R       # ranking bar chart
+  mod_scatter.R       # indicator vs. GDP scatter
+  mod_table.R         # data table + CSV download
+  ui_about.R          # About page
+data/app_data.rds     # built by data-wrangling.qmd
+data-wrangling.qmd    # builds the data file
+```
 
 ## Running the Code
 
-Before running the code, you will need to wrangle the data. Open the `data-wrangling.qmd` script and run the code chunks to create the necessary vdem_data.rds file.
+Package versions are pinned with [renv](https://rstudio.github.io/renv/). Run `renv::restore()`, then `shiny::runApp()`.
 
-## Data Source
+### Updating the data
 
-The data is sourced from the [Varieties of Democracy (V-Dem) Project](https://www.v-dem.net/), an approach to understanding and measuring democracy. Map data are from the [rnaturalearth](http://ropensci.github.io/rnaturalearth/) package.
+V-Dem publishes a new release each March. To refresh:
+
+1. Install the latest `vdemdata` with `pak::pak("vdeminstitute/vdemdata")`, along with `WDI`, `rnaturalearth`, `rnaturalearthdata` and `countrycode`. These are only needed to build the data, so `.renvignore` keeps them out of the app's lockfile and deployment.
+2. Run all chunks in `data-wrangling.qmd`. This writes `data/app_data.rds`, which is about 0.4 MB.
+3. Restart the app. The year range and data-source notes update automatically.
+
+## Data Sources
+
+- **Democracy indicators:** V-Dem Country-Year dataset v16, via [vdemdata](https://github.com/vdeminstitute/vdemdata).
+- **GDP per capita:** World Bank WDI, `NY.GDP.PCAP.PP.KD` (PPP, constant international $), via [WDI](https://vincentarelbundock.github.io/WDI/).
+- **Borders:** [Natural Earth](https://www.naturalearthdata.com/) 1:50m, via [rnaturalearth](https://docs.ropensci.org/rnaturalearth/).
 
 ## License
-This project is licensed under the Creative Commons Attribution-ShareAlike 4.0 International License - see the [LICENSE](LICENSE.md) file for details.
+This project is licensed under the Creative Commons Attribution-ShareAlike 4.0 International License. See the [LICENSE](LICENSE.md) file for details.
 
 ## Acknowledgements
 
-Special thanks to the V-Dem Project for providing the data and to Natural Earth for the map data.
+Special thanks to the V-Dem Project for providing the data, and to the World Bank and Natural Earth for GDP and map data.
