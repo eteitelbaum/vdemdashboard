@@ -55,7 +55,11 @@ about_ui <- function(meta) {
         tags$li("Map colours span each indicator's full scale, so years can be compared;
                 darker is always better."),
         tags$li("The shaded band around a country's trend is V-Dem's 68% interval: where the
-                true value probably lies.")
+                true value probably lies."),
+        tags$li("On the scatter plot, GDP per capita and population are on a log scale.
+                Oil and resource rents are on a log(1 + x) scale, which keeps countries with
+                no rents at zero. The OLS regression line is fitted on the same scale,
+                across all countries.")
       )
     ),
 

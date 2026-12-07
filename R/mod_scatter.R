@@ -5,6 +5,24 @@
 # labour force participation). All countries are always plotted. The scope is
 # emphasised in blue (the whole world, or one region), everything else recedes
 # to gray, and a selected country is drawn in orange with a direct label.
+#
+# Each x variable has a scale (compare$scale):
+#   linear  plain axis
+#   log     plotly's log axis; countries at or below zero are left out
+#   log1p   log(1 + x) on a plain axis, ticks relabelled in the original units;
+#           for rents, where many countries are exactly zero
+# The trend line is an OLS fit on the same scale, so it draws straight.
+
+# x on the scale the trend is fitted on, and where plotly places it
+x_model <- function(v, scale) switch(scale, log = log(v), log1p = log1p(v), v)
+x_plot  <- function(v, scale) if (scale == "log1p") log1p(v) else v
+
+x_hover <- function(v, id, scale) {
+  if (id == "gdp_pc") return(paste0("$", formatC(v, format = "f", digits = 0, big.mark = ",")))
+  if (id == "population") return(formatC(v, format = "f", digits = 0, big.mark = ","))
+  # Rents: two decimals, so a sliver of oil is not shown as 0.0
+  formatC(v, format = "f", digits = if (scale == "log1p") 2 else 1)
+}
 
 mod_scatter_ui <- function(id, compare) {
   ns <- NS(id)
@@ -47,7 +65,7 @@ mod_scatter_server <- function(id, panel, compare, year, indicator, scope, mode)
       xv <- panel[panel$year == x$year, c("iso3c", x$id)]
       names(xv)[2] <- "x"
       d <- merge(d, xv, by = "iso3c")
-      d <- d[!is.na(d$x) & (!x$log | d$x > 0), ]
+      d <- d[!is.na(d$x) & (x$scale != "log" | d$x > 0), ]
       d$value <- d[[ind]]
       d$group <- if (sc$type == "global") rep("scope", nrow(d)) else
         ifelse(d$region == sc$region, "scope", "context")
@@ -61,8 +79,9 @@ mod_scatter_server <- function(id, panel, compare, year, indicator, scope, mode)
       x <- xvar()
       paste0(
         x$label, if (x$year != year()) paste0(" (", x$year, ", the latest year)"),
-        ". Source: ", x$source, ". Line: linear fit",
-        if (x$log) " on the log scale" else "", "."
+        ". Source: ", x$source, ". OLS regression line",
+        switch(x$scale, log = " on log(x)", log1p = " on log(1 + x)", ""),
+        ", all countries."
       )
     })
 
@@ -79,14 +98,15 @@ mod_scatter_server <- function(id, panel, compare, year, indicator, scope, mode)
       )
 
       # Trend line fitted across all countries
-      tf <- if (x$log) log else identity
-      fit <- lm(value ~ tf(x), data = d)
-      xs <- range(d$x)
-      grid <- data.frame(x = if (x$log) exp(seq(log(xs[1]), log(xs[2]), length.out = 60)) else
-        seq(xs[1], xs[2], length.out = 60))
+      d$xm <- x_model(d$x, x$scale)
+      fit <- lm(value ~ xm, data = d)
+      grid <- data.frame(xm = seq(min(d$xm), max(d$xm), length.out = 60))
       grid$value <- predict(fit, grid)
+      # Back to plot coordinates: plotly's log axis takes raw values
+      grid$x <- if (x$scale == "log") exp(grid$xm) else grid$xm
 
-      x_fmt <- if (x$id == "gdp_pc") "$%{x:,.0f}" else if (x$id == "population") "%{x:,.0f}" else "%{x:.1f}"
+      d$xp <- x_plot(d$x, x$scale)
+      d$x_txt <- x_hover(d$x, x$id, x$scale)
 
       p <- plot_ly(source = ns("plot")) |>
         add_lines(data = grid, x = ~x, y = ~value, name = "Trend",
@@ -99,12 +119,12 @@ mod_scatter_server <- function(id, panel, compare, year, indicator, scope, mode)
         L <- layers[[g]]
         p <- p |>
           add_markers(
-            data = dg, x = ~x, y = ~value, name = L$name,
-            customdata = ~iso3c, text = ~country_name,
+            data = dg, x = ~xp, y = ~value, name = L$name,
+            customdata = ~iso3c, text = ~country_name, hovertext = ~x_txt,
             marker = list(color = L$color, size = L$size, opacity = if (g == "context") 0.8 else 1,
                           line = list(color = tk$surface, width = 1)),
             hovertemplate = paste0(
-              "<b>%{text}</b><br>", x$label, ": ", x_fmt, "<br>",
+              "<b>%{text}</b><br>", x$label, ": %{hovertext}<br>",
               indicator_label(ind), ": %{y:.", digits + 1, "f}<extra></extra>"
             ),
             showlegend = g != "accent"
@@ -114,15 +134,23 @@ mod_scatter_server <- function(id, panel, compare, year, indicator, scope, mode)
       # Direct label for the selected country
       sel <- d[d$group == "accent", ]
       annotations <- if (nrow(sel)) list(list(
-        x = if (x$log) log10(sel$x) else sel$x, y = sel$value,
+        # plotly places annotations on a log axis in log10 units
+        x = if (x$scale == "log") log10(sel$x) else sel$xp, y = sel$value,
         text = paste0("<b>", sel$country_name, "</b>"),
         showarrow = TRUE, arrowcolor = tk$text2, arrowwidth = 1, ax = 0, ay = -28,
         font = list(color = tk$text, size = 12),
         bgcolor = tk$surface, borderpad = 2
       ))
 
-      xaxis <- list(title = list(text = paste0(x$label, if (x$log) " (log scale)")))
-      if (x$log) xaxis$type <- "log"
+      xaxis <- list(title = list(text = paste0(
+        x$label, switch(x$scale, log = ", log scale", log1p = ", log(1 + x) scale", "")
+      )))
+      if (x$scale == "log") xaxis$type <- "log"
+      if (x$scale == "log1p") {
+        ticks <- c(0, 1, 2, 5, 10, 20, 50)
+        xaxis$tickvals <- log1p(ticks)
+        xaxis$ticktext <- as.character(ticks)
+      }
       if (x$id == "gdp_pc") {
         xaxis$tickvals <- c(1e3, 2.5e3, 5e3, 1e4, 2.5e4, 5e4, 1e5, 2e5)
         xaxis$ticktext <- c("$1k", "$2.5k", "$5k", "$10k", "$25k", "$50k", "$100k", "$200k")

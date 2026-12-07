@@ -177,18 +177,23 @@ For the scatter plot's "Democracy and…" menu: economy, resources and developme
 for exploring modernization theory and the resource curse. Missing years are left
 missing rather than carried forward.
 
+`scale` sets the scatter's x axis. `log` suits skewed, strictly positive series
+(GDP per capita, population). Rents are skewed too, but a third of countries
+have no oil rents at all, and log(0) is undefined: `log1p` draws them on
+log(1 + x), which keeps zeros at zero and spreads out the 1–20% range.
+
 ```{r}
 library(WDI)
 
 compare <- tribble(
-  ~id,              ~code,                  ~label,                                         ~group,        ~log,
-  "gdp_pc",         "NY.GDP.PCAP.PP.KD",    "GDP per capita (PPP, constant 2021 $)",        "Economy",     TRUE,
-  "population",     "SP.POP.TOTL",          "Population",                                   "Economy",     TRUE,
-  "oil_rents",      "NY.GDP.PETR.RT.ZS",    "Oil rents (% of GDP)",                         "Resources",   FALSE,
-  "resource_rents", "NY.GDP.TOTL.RT.ZS",    "Total natural resource rents (% of GDP)",      "Resources",   FALSE,
-  "life_exp",       "SP.DYN.LE00.IN",       "Life expectancy at birth (years)",             "Development", FALSE,
-  "urban",          "SP.URB.TOTL.IN.ZS",    "Urban population (% of total)",                "Development", FALSE,
-  "female_lfp",     "SL.TLF.ACTI.FE.ZS",    "Female labor force participation (% of women 15–64, ILO estimate)", "Women", FALSE
+  ~id,              ~code,                  ~label,                                         ~group,        ~scale,
+  "gdp_pc",         "NY.GDP.PCAP.PP.KD",    "GDP per capita (PPP, constant 2021 $)",        "Economy",     "log",
+  "population",     "SP.POP.TOTL",          "Population",                                   "Economy",     "log",
+  "oil_rents",      "NY.GDP.PETR.RT.ZS",    "Oil rents (% of GDP)",                         "Resources",   "log1p",
+  "resource_rents", "NY.GDP.TOTL.RT.ZS",    "Total natural resource rents (% of GDP)",      "Resources",   "log1p",
+  "life_exp",       "SP.DYN.LE00.IN",       "Life expectancy at birth (years)",             "Development", "linear",
+  "urban",          "SP.URB.TOTL.IN.ZS",    "Urban population (% of total)",                "Development", "linear",
+  "female_lfp",     "SL.TLF.ACTI.FE.ZS",    "Female labor force participation (% of women 15–64, ILO estimate)", "Women", "linear"
 ) |>
   mutate(source = paste("World Bank WDI", code))
 
