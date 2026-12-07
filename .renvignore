@@ -1,3 +1,6 @@
 # Data-build notebook: its packages (vdemdata, WDI, rnaturalearth, ...)
 # are not needed to run or deploy the app
 data-wrangling.qmd
+
+# Records of how data was drafted (scripts that ran elsewhere; not needed by the app)
+data-raw/
