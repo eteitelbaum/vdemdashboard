@@ -2880,41 +2880,41 @@
     }
   },
   "files": {
-    ".renvignore": {
-      "checksum": "7c5c8d70f723be321f90df9c85bf058b"
-    },
     "app.R": {
-      "checksum": "f5685b349062765da996198dba6597b7"
+      "checksum": "4c1b022b65e396c32d496f8ac5de314d"
     },
     "data/app_data.rds": {
-      "checksum": "b1e3b311d1fb38b2f2d7242a32f69e59"
+      "checksum": "a108bcd6b2bfc58e274597c2bfe96cf2"
+    },
+    "R/data.R": {
+      "checksum": "b7aad6eabe5119d9d8ee96db931de139"
     },
     "R/indicators.R": {
-      "checksum": "a0e1b7bf9ff62173641a0509b42fb466"
+      "checksum": "7a1ab36f47406b3560613b5c13dd217a"
     },
     "R/mod_map.R": {
-      "checksum": "db12582ecf988ac392554fa3812bbbab"
+      "checksum": "4919ea243e5de744e3b956be88f4b13b"
     },
     "R/mod_ranking.R": {
-      "checksum": "add538691c8288656ee43e4f36f064d3"
+      "checksum": "1122df3c8ee8e9d789f44e731d1404a3"
     },
     "R/mod_scatter.R": {
-      "checksum": "25523e55706d41e8aaf579da02ff845b"
+      "checksum": "89f4e85a4f3daef0a8b883f00a036442"
     },
     "R/mod_table.R": {
-      "checksum": "4a7d2431d88f45e1dacd0fa12e726521"
+      "checksum": "9d0f1d21e617aa7deb46918065462938"
     },
     "R/mod_trend.R": {
-      "checksum": "8157b7d4e4c967ad291d8465a614fe30"
+      "checksum": "4c94d62760872180615d350820bfea83"
     },
     "R/theme.R": {
       "checksum": "237a52924fc40bb90614b8713fcb427a"
     },
     "R/ui_about.R": {
-      "checksum": "e9769d91e0470640795921a4d06e3d7a"
+      "checksum": "295275ac01aa9fbd13e367fe0f5e9fde"
     },
     "renv.lock": {
-      "checksum": "07b13b3d2451f7f4055c3b817b723be6"
+      "checksum": "f446f02431d393d6bd29dc8bd61d0e03"
     }
   },
   "users": null
