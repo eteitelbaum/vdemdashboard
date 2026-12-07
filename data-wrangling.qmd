@@ -9,13 +9,15 @@ It contains four pieces:
 - `countries`: one simplified polygon per country (stored **once**, not once per year)
 - `panel`: a plain country-year data frame with the V-Dem indicators, their 68%
   bounds, and the World Bank variables
-- `indicators`: one row per V-Dem indicator: name, topic, description, scale,
-  which way is better (from `indicators.csv` and vdemlite's codebook)
+- `indicators`: one row per V-Dem indicator: name, topic, description, range,
+  which way is better (from `indicators.csv` and vdemlite's `searchdem()`)
 - `compare`: one row per comparison variable (World Bank)
 - `meta`: provenance (data versions, coverage, build date) shown in the app
 
 The V-Dem data comes from [vdemlite](https://cran.r-project.org/package=vdemlite):
-one `fetchdem()` call on the tags listed in `indicators.csv`.
+`searchdem()` for each indicator's description and range, and one `fetchdem()` call
+for the data, on the tags listed in `indicators.csv`. Until vdemlite 0.2.0 is on CRAN,
+install the development version: `pak::pak("eteitelbaum/vdemlite")`.
 
 The build's packages (vdemlite, WDI, rnaturalearth, ...) are not part of the app's
 renv library, so render it with renv switched off:
@@ -50,16 +52,18 @@ nrow(ind_list)
 count(ind_list, topic, sort = FALSE)
 ```
 
-## 2. The codebook: description, topic and range
+## 2. Description and range: `searchdem()`
 
-Topics (`section`) and ranges (`scale_min`, `scale_max`) are new codebook fields,
-drafted in vdemlite's local build and not yet uploaded to the mirror. Until they
-are, read the local build; afterwards, `vdemlite:::mirror_table("codebook", vdem_version)`.
+`searchdem(forms = TRUE)` lists every form of every variable, one row each. The
+dashboard fetches expert-coded indicators on their original scale (`_osp`), whose
+range is the answer scale (0 to 4 for `v2mecenefm_osp`); the model estimate itself
+(`v2mecenefm`) has no fixed range. So the codebook fields join on `fetch_tag`.
+Topics come from `indicators.csv`, not from vdemlite's `section`: the dashboard
+regroups the indices into the topics they measure.
 
 ```{r}
-codebook <- nanoparquet::read_parquet(
-  "~/Documents/vdemlite/data-raw/mirror/build/v16/codebook.parquet"
-)
+stopifnot(packageVersion("vdemlite") >= "0.1.0.9000")  # searchdem(forms =), scale_min/max
+codebook <- searchdem(forms = TRUE, version = vdem_version)
 
 # Readable names: V-Dem's short names, abbreviations spelled out, sentence case
 tidy_name <- function(x) {
@@ -83,14 +87,13 @@ tidy_name <- function(x) {
 indicators <- ind_list |>
   left_join(
     codebook |>
-      select(fetch_tag = tag, description, scale, scale_min, scale_max,
-             first_year_cb = first_year, last_year_cb = last_year),
+      select(fetch_tag = tag, description, scale_min, scale_max),
     by = "fetch_tag"
   ) |>
   transmute(
     id = tag, fetch_tag, label = tidy_name(name), topic, higher_is_better,
     expert = grepl("_osp$", fetch_tag),
-    description, scale, scale_min, scale_max, note
+    description, scale_min, scale_max, note
   )
 
 stopifnot(
