@@ -10,8 +10,9 @@ mod_ranking_ui <- function(id) {
     full_screen = TRUE,
     height = 480,
     card_header(textOutput(ns("title"), inline = TRUE)),
-    # Not fillable: the chart grows with the number of bars and scrolls
-    card_body(fillable = FALSE, class = "overflow-y-auto", uiOutput(ns("plot_ui"))),
+    # A few bars (the six regions) fill the card; many bars (a region's
+    # countries) get a fixed height per bar and the card scrolls
+    card_body(class = "overflow-y-auto", uiOutput(ns("plot_ui"), fill = TRUE)),
     card_footer(class = "small text-body-secondary", "Click a bar to select it.")
   )
 }
@@ -48,13 +49,18 @@ mod_ranking_server <- function(id, panel, year, indicator, scope, mode) {
       paste0(where, ", ", year())
     })
 
-    # Only rebuild the output container when the number of bars changes
-    plot_height <- reactiveVal(300)
+    # Only rebuild the output container when its height changes: NA = fill the card
+    plot_height <- reactiveVal(NA)
     observe({
-      h <- max(260, 22 * nrow(bars()) + 60)
-      if (h != isolate(plot_height())) plot_height(h)
+      n <- nrow(bars())
+      h <- if (n <= 12) NA else 22 * n + 60
+      if (!identical(h, isolate(plot_height()))) plot_height(h)
     })
-    output$plot_ui <- renderUI(plotlyOutput(ns("plot"), height = paste0(plot_height(), "px")))
+    output$plot_ui <- renderUI({
+      h <- plot_height()
+      if (is.na(h)) plotlyOutput(ns("plot"), height = "100%", fill = TRUE)
+      else plotlyOutput(ns("plot"), height = paste0(h, "px"), fill = FALSE)
+    })
 
     output$plot <- renderPlotly({
       tk <- tokens(mode()); d <- bars()
