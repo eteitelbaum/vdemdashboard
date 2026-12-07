@@ -69,13 +69,14 @@ mod_ranking_server <- function(id, panel, year, indicator, scope, mode) {
           cornerradius = 4
         ),
         text = ~hover, textposition = "none",
-        hovertemplate = "<b>%{text}</b><br>%{x:.3f}<extra></extra>",
+        hovertemplate = paste0("<b>%{text}</b><br>%{x:.", indicator_digits(indicator()) + 1,
+                               "f}<extra></extra>"),
         source = ns("plot")
       ) |>
         layout(
           bargap = 0.25,
           xaxis = list(title = list(text = indicator_label(indicator())),
-                       range = c(0, 1), tickformat = ".1f", fixedrange = TRUE),
+                       range = indicator_range(indicator()), fixedrange = TRUE),
           yaxis = list(title = "", fixedrange = TRUE, tickfont = list(size = 11),
                        automargin = TRUE)
         ) |>

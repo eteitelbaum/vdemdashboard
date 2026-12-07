@@ -13,7 +13,8 @@ mod_trend_ui <- function(id) {
     card_body(plotlyOutput(ns("plot"), height = "100%")),
     card_footer(
       class = "small text-body-secondary",
-      "Averages are unweighted means across countries."
+      "Averages are unweighted means across countries. Shaded band: the selected
+      country's 68% interval (V-Dem's measurement uncertainty)."
     )
   )
 }
@@ -42,7 +43,9 @@ mod_trend_server <- function(id, panel, year, indicator, scope, fixed_axis, mode
         country = list(
           list(name = sc$name, role = "accent",
                data = panel[panel$iso3c == sc$iso3c, ] |>
-                 dplyr::select(year, value = dplyr::all_of(ind)) |>
+                 dplyr::select(year, value = dplyr::all_of(ind),
+                               low = dplyr::any_of(paste0(ind, "_codelow")),
+                               high = dplyr::any_of(paste0(ind, "_codehigh"))) |>
                  dplyr::filter(!is.na(value))),
           region_avg(sc$region),
           world
@@ -60,7 +63,20 @@ mod_trend_server <- function(id, panel, year, indicator, scope, fixed_axis, mode
       s <- series()
       validate(need(nrow(s[[1]]$data) > 0, "No data for this selection."))
 
+      digits <- indicator_digits(ind)
       p <- plot_ly()
+
+      # 68% interval band behind the selected country's line
+      band <- s[[1]]$data
+      if (all(c("low", "high") %in% names(band)) && any(!is.na(band$low))) {
+        p <- p |>
+          add_ribbons(
+            data = band, x = ~year, ymin = ~low, ymax = ~high,
+            name = "68% interval", showlegend = FALSE, hoverinfo = "skip",
+            fillcolor = grDevices::adjustcolor(tk[[s[[1]]$role]], alpha.f = 0.18),
+            line = list(width = 0)
+          )
+      }
       # Draw references first so the focus series sits on top
       for (x in rev(s)) {
         focus <- identical(x, s[[1]])
@@ -69,7 +85,7 @@ mod_trend_server <- function(id, panel, year, indicator, scope, fixed_axis, mode
             data = x$data, x = ~year, y = ~value,
             type = "scatter", mode = "lines", name = x$name,
             line = list(color = tk[[x$role]], width = if (focus) 2.5 else 1.5),
-            hovertemplate = "%{y:.3f}"
+            hovertemplate = paste0("%{y:.", digits + 1, "f}")
           )
       }
 
@@ -85,8 +101,12 @@ mod_trend_server <- function(id, panel, year, indicator, scope, fixed_axis, mode
           )
       }
 
-      yaxis <- list(title = list(text = indicator_label(ind)), tickformat = ".2f")
-      if (isTRUE(fixed_axis())) yaxis$range <- c(0, 1.02)
+      yaxis <- list(title = list(text = indicator_label(ind)),
+                    tickformat = paste0(".", digits, "f"))
+      if (isTRUE(fixed_axis())) {
+        r <- indicator_range(ind)
+        yaxis$range <- r + c(-0.02, 0.02) * diff(r)
+      }
 
       p |>
         layout(

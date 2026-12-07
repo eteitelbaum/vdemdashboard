@@ -41,6 +41,13 @@ mod_map_server <- function(id, countries, panel, year, indicator, scope, mode) {
 
     output$title <- renderText(paste0(indicator_label(indicator()), ", ", year()))
 
+    # Colours span the indicator's full range (fixed, so years compare), and the
+    # better end is always dark: the ramp flips where higher is worse
+    ind_ramp <- function(ind, md) {
+      r <- tokens(md)$ramp
+      if (indicator_worse(ind)) rev(r) else r
+    }
+
     # Fill colours + tooltip labels for every polygon, for a year/indicator/mode
     map_style <- function(yr, ind, md) {
       tk <- tokens(md)
@@ -48,12 +55,13 @@ mod_map_server <- function(id, countries, panel, year, indicator, scope, mode) {
       m <- match(countries$iso3c, vals$iso3c)
       value <- vals[[ind]][m]
       name <- dplyr::coalesce(vals$country_name[m], countries$ne_name)
-      pal <- colorNumeric(tk$ramp, domain = c(0, 1), na.color = tk$na)
+      pal <- colorNumeric(ind_ramp(ind, md), domain = indicator_range(ind), na.color = tk$na)
       list(
         fill = pal(value),
         label = sprintf(
           "<strong>%s</strong><br/>%s: %s",
-          htmltools::htmlEscape(name), indicator_label(ind), fmt_score(value, 3)
+          htmltools::htmlEscape(name), indicator_label(ind),
+          fmt_score(value, indicator_digits(ind) + 1)
         )
       )
     }
@@ -61,12 +69,13 @@ mod_map_server <- function(id, countries, panel, year, indicator, scope, mode) {
     add_legend <- function(map, ind, md) {
       tk <- tokens(md)
       # Reverse palette + labels so high values sit at the top of the legend
-      pal_rev <- colorNumeric(rev(tk$ramp), domain = c(0, 1), na.color = tk$na)
+      pal_rev <- colorNumeric(rev(ind_ramp(ind, md)), domain = indicator_range(ind),
+                              na.color = tk$na)
       title <- indicator_label(ind)
-      if (indicator_worse(ind)) title <- paste0(title, "<br/><small>higher = more</small>")
+      if (indicator_worse(ind)) title <- paste0(title, "<br/><small>higher is worse</small>")
       map |>
         addLegend(
-          position = "bottomleft", pal = pal_rev, values = c(0, 1),
+          position = "bottomleft", pal = pal_rev, values = indicator_range(ind),
           title = title, opacity = 1, layerId = "legend",
           labFormat = labelFormat(transform = function(x) sort(x, decreasing = TRUE))
         )

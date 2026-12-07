@@ -13,10 +13,8 @@ library(sf)
 
 # Data -----------------------------------------------------------------------
 
-app_data  <- readRDS("data/app_data.rds")
-countries <- app_data$countries   # sf: one polygon per country
-panel     <- app_data$panel       # country-year data frame
-meta      <- app_data$meta
+# Loaded in R/data.R, so that the functions in R/ can see it too:
+# countries, panel, meta, indicator_info, compare_info
 
 country_lookup <- panel |>
   distinct(iso3c, country_name, region) |>
@@ -37,7 +35,8 @@ sidebar_ui <- sidebar(
     step = 1, sep = "", ticks = FALSE,
     animate = animationOptions(interval = 900)
   ),
-  selectInput("indicator", "Indicator", choices = indicator_choices),
+  indicator_menu("indicator", "Indicator", indicator_info, selected = "v2x_polyarchy"),
+  uiOutput("indicator_about", class = "small text-body-secondary", style = "margin-top: -0.5rem"),
   radioButtons("region", "Region", choices = region_choices, selected = "Global"),
   selectizeInput("country", "Country", choices = country_choices),
   conditionalPanel(
@@ -45,11 +44,11 @@ sidebar_ui <- sidebar(
     actionLink("clear_country", label = tagList(bs_icon("x-circle"), "Clear country"),
                class = "small")
   ),
-  input_switch("fixed_axis", "Fix trend axis to 0–1", value = FALSE),
+  input_switch("fixed_axis", "Fix trend axis to the full scale", value = FALSE),
   div(
     class = "small text-body-secondary mt-auto",
     paste0("Data: V-Dem v", meta$vdem_version, " (", meta$first_year, "–",
-           meta$last_year, "); GDP: World Bank.")
+           meta$last_year, ") via vdemlite; World Bank.")
   )
 )
 
@@ -70,7 +69,7 @@ dashboard_ui <- tagList(
     col_widths = breakpoints(sm = 12, xl = c(5, 7)),
     fill = FALSE,
     mod_ranking_ui("ranking"),
-    mod_scatter_ui("scatter")
+    mod_scatter_ui("scatter", compare_info)
   )
 )
 
@@ -94,7 +93,17 @@ ui <- page_navbar(
 server <- function(input, output, session) {
 
   year      <- reactive(input$year)
-  indicator <- reactive(input$indicator)
+  indicator <- reactive(req(input$indicator))
+
+  # Description and scale under the dropdown
+  output$indicator_about <- renderUI({
+    ind <- indicator(); i <- match(ind, indicator_info$id)
+    tagList(
+      p(class = "mb-1", indicator_info$description[i]),
+      p(class = "mb-0 fst-italic", indicator_scale_text(ind),
+        if (nzchar(indicator_info$note[i])) paste0(". ", indicator_info$note[i], "."))
+    )
+  })
   mode      <- reactive(req(input$dark_mode))
 
   # What the dashboard is focused on: the world, a region, or one country.
@@ -122,7 +131,7 @@ server <- function(input, output, session) {
   map_click <- mod_map_server("map", countries, panel, year, indicator, scope, mode)
   mod_trend_server("trend", panel, year, indicator, scope, reactive(input$fixed_axis), mode)
   bar_click <- mod_ranking_server("ranking", panel, year, indicator, scope, mode)
-  dot_click <- mod_scatter_server("scatter", panel, year, indicator, scope, mode)
+  dot_click <- mod_scatter_server("scatter", panel, compare_info, year, indicator, scope, mode)
   mod_table_server("table", panel, year, indicator, scope)
 
   observeEvent(map_click(), select_country(map_click()$iso3c))
@@ -155,7 +164,7 @@ server <- function(input, output, session) {
     title <- switch(sc$type, global = "World average", region = "Regional average", country = sc$name)
     value_box(
       title = title,
-      value = fmt_score(scope_value(year())),
+      value = fmt_score(scope_value(year()), indicator_digits(indicator())),
       showcase = bs_icon(icon),
       p(paste0(indicator_label(indicator()), ", ", year())),
       if (sc$type == "region") p(class = "small", sc$region)
@@ -169,12 +178,17 @@ server <- function(input, output, session) {
     by <- base_year(); then <- scope_value(by)
     while (is.na(then) && by < year() - 1) { by <- by + 1; then <- scope_value(by) }
     delta <- now - then
-    worse <- indicator_worse(indicator())
-    status <- if (is.na(delta)) "na" else if (abs(delta) < 0.01) "flat" else
-      if ((delta > 0) != worse) "better" else "worse"
+    ind <- indicator()
+    better <- indicator_better(ind)
+    # "Little change": under 1% of the indicator's scale (0.01 on 0-1, 0.04 on 0-4)
+    flat <- 0.01 * diff(indicator_range(ind))
+    status <- if (is.na(delta)) "na" else if (abs(delta) < flat) "flat" else
+      if (is.na(better)) "change" else if ((delta > 0) == better) "better" else "worse"
+    worse <- isFALSE(better)
     value_box(
       title = paste("Change since", by),
-      value = if (is.na(delta)) "No data" else sprintf("%+.2f", delta),
+      value = if (is.na(delta)) "No data" else
+        sprintf(paste0("%+.", indicator_digits(ind), "f"), delta),
       showcase = switch(status,
         better = bs_icon("arrow-up-right-circle", class = "text-success"),
         worse  = bs_icon("arrow-down-right-circle", class = "text-danger"),
@@ -182,7 +196,8 @@ server <- function(input, output, session) {
       ),
       p(paste0(switch(status,
         better = "Improvement", worse = "Deterioration",
-        flat = "Little change (< 0.01)", na = "Not enough data"
+        change = if (delta > 0) "Increase" else "Decrease",
+        flat = paste0("Little change (< ", flat, ")"), na = "Not enough data"
       ), if (worse && status %in% c("better", "worse")) " (lower is better)"))
     )
   })
@@ -205,7 +220,8 @@ server <- function(input, output, session) {
         title = paste("Highest score", if (sc$type == "region") "in region" else "worldwide"),
         value = if (nrow(top)) top$country_name else "No data",
         showcase = bs_icon("trophy"),
-        p(paste0(if (nrow(top)) fmt_score(top[[ind]], 3), " · ", nrow(d), " countries scored"))
+        p(paste0(if (nrow(top)) fmt_score(top[[ind]], indicator_digits(ind) + 1), " · ",
+                 nrow(d), " countries scored"))
       )
     }
   })

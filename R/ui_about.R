@@ -8,13 +8,6 @@ about_ui <- function(meta) {
   }
   var <- function(x) tags$code(x, .noWS = "outside")
 
-  definitions <- lapply(seq_len(nrow(indicator_info)), function(i) {
-    accordion_panel(
-      title = indicator_info$label[i],
-      p(indicator_info$description[i]),
-      p(class = "small text-body-secondary mb-0", "Variable: ", var(indicator_info$id[i]))
-    )
-  })
 
   layout_columns(
     col_widths = breakpoints(sm = 12, lg = c(7, 5)),
@@ -32,11 +25,15 @@ about_ui <- function(meta) {
       p(
         "Most V-Dem indicators are coded by a global network of country experts. A Bayesian
         item-response theory measurement model aggregates their ratings, adjusting for
-        differences in how experts apply the scales and for their varying reliability.
-        All indices shown here range from 0 to 1."
+        differences in how experts apply the scales and for their varying reliability."
       ),
-      h5(class = "mt-3", "Indicator definitions"),
-      do.call(accordion, c(definitions, list(open = FALSE)))
+      p(
+        paste0("The dashboard offers ", nrow(indicator_info), " indicators, grouped by topic. "),
+        "Indices run from 0 to 1. Expert-coded indicators are shown on their original
+        answer scale (for example 0 to 4): the measurement model's estimate translated
+        back to the categories experts answered in. Each indicator's description and scale
+        appear under the menu and on the Table tab."
+      )
     ),
     div(
       card(
@@ -47,17 +44,20 @@ about_ui <- function(meta) {
           tags$dd(
             paste0("V-Dem Country-Year dataset, version ", meta$vdem_version,
                    " (", meta$first_year, "–", meta$last_year, "), via the "),
-            ext("vdemdata", "https://github.com/vdeminstitute/vdemdata"), " R package."
+            ext("vdemlite", "https://cran.r-project.org/package=vdemlite"),
+            " R package (one ", var("fetchdem()"), " call on the dashboard's indicator list)."
           ),
           tags$dt("Regions"),
           tags$dd("V-Dem's politico-geographic six-region classification (",
                   var("e_regionpol_6C"), ")."),
-          tags$dt("GDP per capita"),
+          tags$dt("Comparison variables"),
           tags$dd(
-            "World Bank World Development Indicators, GDP per capita, PPP (constant international $), ",
-            var("NY.GDP.PCAP.PP.KD"), ", via the ",
+            "World Bank World Development Indicators, via the ",
             ext("WDI", "https://vincentarelbundock.github.io/WDI/"),
-            " R package. Years without a World Bank estimate are left blank."
+            " R package: GDP per capita (PPP), population, oil and total natural resource
+            rents (% of GDP, to 2021), life expectancy, urban population, and female labour
+            force participation (ILO estimate). Years without a World Bank estimate are left
+            blank; series that end earlier are shown for their latest year."
           ),
           tags$dt("Borders"),
           tags$dd(
@@ -76,8 +76,9 @@ about_ui <- function(meta) {
           class = "mb-0",
           tags$li("Blue marks the world or the region you've chosen; orange marks a selected country; gray is context."),
           tags$li("Regional and world averages are unweighted means of the countries with data in each year."),
-          tags$li("Clientelism and Corruption run the other way: higher scores mean more clientelism or corruption."),
-          tags$li("Map colours use a fixed 0–1 scale, so they can be compared across years.")
+          tags$li("Some indicators run the other way (corruption, clientelism, exclusion): higher scores are worse. The menu's description says so."),
+          tags$li("Map colours span each indicator's full scale, so years can be compared; darker is always better."),
+          tags$li("The shaded band around a country's trend is V-Dem's 68% interval: where the true value probably lies.")
         )
       )
     )
