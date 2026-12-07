@@ -4,44 +4,129 @@ format: html
 ---
 
 Run this notebook to build `data/app_data.rds`, the single data file the app reads.
-It contains three pieces:
+It contains four pieces:
 
 - `countries`: one simplified polygon per country (stored **once**, not once per year)
-- `panel`: a plain country-year data frame with the V-Dem indicators and GDP
+- `panel`: a plain country-year data frame with the V-Dem indicators, their 68%
+  bounds, and the World Bank variables
+- `indicators`: one row per V-Dem indicator: name, topic, description, scale,
+  which way is better (from `indicators.csv` and vdemlite's codebook)
+- `compare`: one row per comparison variable (World Bank)
 - `meta`: provenance (data versions, coverage, build date) shown in the app
 
-Re-run it whenever a new V-Dem release comes out (usually each March): update the
-`vdemdata` package from GitHub first with
-`pak::pak("vdeminstitute/vdemdata")`.
+The V-Dem data comes from [vdemlite](https://cran.r-project.org/package=vdemlite):
+one `fetchdem()` call on the tags listed in `indicators.csv`.
 
-## 1. V-Dem indicators
+The build's packages (vdemlite, WDI, rnaturalearth, ...) are not part of the app's
+renv library, so render it with renv switched off:
+
+```sh
+RENV_ACTIVATE_PROJECT=FALSE quarto render data-wrangling.qmd
+```
+
+For a new V-Dem release, change `vdem_version` below.
+
+## 1. The indicator list
+
+`indicators.csv` is edited by hand: which indicators are in, their topic, and which
+way is better. Expert-coded indicators are fetched on their original scale (`_osp`).
 
 ```{r}
-library(vdemdata)
 library(dplyr)
+library(vdemlite)
 library(countrycode)
 
-first_year <- 1990
+first_year   <- 1990
+vdem_version <- "v16"
 
-indicators <- c(
-  "v2x_polyarchy", "v2x_libdem", "v2x_partipdem", "v2x_delibdem",
-  "v2x_egaldem", "v2x_civlib", "v2x_rule", "v2xnp_client",
-  "v2xnp_regcorr", "v2x_gender"
+ind_list <- read.csv("indicators.csv",
+                     colClasses = c(higher_is_better = "character"),
+                     na.strings = character()) |>
+  as_tibble() |>
+  filter(include) |>
+  mutate(higher_is_better = c("TRUE" = TRUE, "FALSE" = FALSE)[higher_is_better])
+
+nrow(ind_list)
+count(ind_list, topic, sort = FALSE)
+```
+
+## 2. The codebook: description, topic and range
+
+Topics (`section`) and ranges (`scale_min`, `scale_max`) are new codebook fields,
+drafted in vdemlite's local build and not yet uploaded to the mirror. Until they
+are, read the local build; afterwards, `vdemlite:::mirror_table("codebook", vdem_version)`.
+
+```{r}
+codebook <- nanoparquet::read_parquet(
+  "~/Documents/vdemlite/data-raw/mirror/build/v16/codebook.parquet"
 )
+
+# Readable names: V-Dem's short names, abbreviations spelled out, sentence case
+tidy_name <- function(x) {
+  x <- gsub(" --- ", ": ", x, fixed = TRUE)
+  x <- gsub("\\bHOG\\b", "head of government", x)
+  x <- gsub("\\bHOS\\b", "head of state", x)
+  x <- gsub("\\bEMB\\b", "election management body", x)
+  x <- gsub("\\bCSO\\b", "civil society organization", x)
+  x <- gsub("\\bv\\. ", "vs. ", x)
+  # Sentence case: lower-case capitalized words after the first
+  vapply(strsplit(x, " ", fixed = TRUE), function(w) {
+    if (length(w) > 1) {
+      cap <- grepl("^[A-Z][a-z]+(-[A-Z][a-z]+)*[:,]?$", w[-1])
+      w[-1][cap] <- tolower(w[-1][cap])
+    }
+    w[1] <- paste0(toupper(substr(w[1], 1, 1)), substring(w[1], 2))
+    paste(w, collapse = " ")
+  }, character(1))
+}
+
+indicators <- ind_list |>
+  left_join(
+    codebook |>
+      select(fetch_tag = tag, description, scale, scale_min, scale_max,
+             first_year_cb = first_year, last_year_cb = last_year),
+    by = "fetch_tag"
+  ) |>
+  transmute(
+    id = tag, fetch_tag, label = tidy_name(name), topic, higher_is_better,
+    expert = grepl("_osp$", fetch_tag),
+    description, scale, scale_min, scale_max, note
+  )
+
+stopifnot(
+  !anyNA(indicators$description),
+  !anyNA(indicators$scale_min), !anyNA(indicators$scale_max),
+  !anyDuplicated(indicators$label)
+)
+indicators |> select(id, label, scale_min, scale_max) |> print(n = Inf)
+```
+
+## 3. V-Dem data
+
+```{r}
+vdem_raw <- fetchdem(indicators$fetch_tag, start_year = first_year,
+                     version = vdem_version, region = TRUE, hilo = TRUE)
+
+# Columns are named by the main tag: v2mecenefm_osp -> v2mecenefm
+rename_map <- setNames(indicators$fetch_tag, indicators$id)
+rename_map <- c(
+  rename_map,
+  setNames(paste0(indicators$fetch_tag, "_codelow"),  paste0(indicators$id, "_codelow")),
+  setNames(paste0(indicators$fetch_tag, "_codehigh"), paste0(indicators$id, "_codehigh"))
+)
+rename_map <- rename_map[rename_map %in% names(vdem_raw)]
 
 region_labels <- c(
-  "1" = "Eastern Europe & Central Asia",
-  "2" = "Latin America & Caribbean",
-  "3" = "Middle East & North Africa",
-  "4" = "Sub-Saharan Africa",
-  "5" = "Western Europe & North America",
-  "6" = "Asia & Pacific"
+  "E. Europe & C. Asia"    = "Eastern Europe & Central Asia",
+  "Latin America"          = "Latin America & Caribbean",
+  "MENA"                   = "Middle East & North Africa",
+  "Sub-Saharan Africa"     = "Sub-Saharan Africa",
+  "W. Europe & N. America" = "Western Europe & North America",
+  "Asia & Pacific"         = "Asia & Pacific"
 )
 
-vdem_df <- vdem |>
-  filter(year >= first_year) |>
-  select(country_name, country_id, year, all_of(indicators),
-         region = e_regionpol_6C) |>
+vdem_df <- vdem_raw |>
+  rename(all_of(rename_map)) |>
   mutate(
     region = unname(region_labels[as.character(region)]),
     iso3c  = countrycode(country_id, origin = "vdem", destination = "wb",
@@ -54,7 +139,8 @@ vdem_df <- vdem |>
   ) |>
   # Drops historical/sub-national units with no modern polygon
   # (German Democratic Republic, South Yemen, Zanzibar, Palestine/West Bank)
-  filter(!is.na(iso3c))
+  filter(!is.na(iso3c)) |>
+  select(-country_text_id, -country_id)
 
 # A country's region can be missing in some years (e.g. South Sudan pre-2011);
 # fill it from the country's other years so every row has one region.
@@ -63,37 +149,68 @@ vdem_df <- vdem_df |>
   mutate(region = first(na.omit(region))) |>
   ungroup()
 
-stopifnot(!anyDuplicated(vdem_df[c("iso3c", "year")]))
-glimpse(vdem_df)
+stopifnot(
+  !anyDuplicated(vdem_df[c("iso3c", "year")]),
+  all(indicators$id %in% names(vdem_df)),
+  !anyNA(vdem_df$region)
+)
+
+# Every value lies within its indicator's range
+out_of_range <- vapply(seq_len(nrow(indicators)), function(i) {
+  v <- vdem_df[[indicators$id[i]]]
+  sum(v < indicators$scale_min[i] | v > indicators$scale_max[i], na.rm = TRUE)
+}, integer(1))
+stopifnot(all(out_of_range == 0))
+
+# Which way is better, and how many country-years each indicator has
+indicators$n_obs <- vapply(indicators$id, \(t) sum(!is.na(vdem_df[[t]])), integer(1))
+indicators$last_year <- vapply(indicators$id, \(t) max(vdem_df$year[!is.na(vdem_df[[t]])]), integer(1))
+indicators |> arrange(n_obs) |> select(id, n_obs, last_year) |> head()
 ```
 
-## 2. GDP per capita (World Bank)
+## 4. Comparison variables (World Bank)
 
-V-Dem's own GDP series (`e_gdppc`) ends in 2019, so GDP comes from the World Bank
-World Development Indicators: GDP per capita, PPP (constant international $).
-Missing years are left missing rather than carried forward.
+For the scatter plot's "Democracy and…" menu: economy, resources and development,
+for exploring modernization theory and the resource curse. Missing years are left
+missing rather than carried forward.
 
 ```{r}
 library(WDI)
 
-gdp_indicator <- "NY.GDP.PCAP.PP.KD"
+compare <- tribble(
+  ~id,              ~code,                  ~label,                                         ~group,        ~log,
+  "gdp_pc",         "NY.GDP.PCAP.PP.KD",    "GDP per capita (PPP, constant 2021 $)",        "Economy",     TRUE,
+  "population",     "SP.POP.TOTL",          "Population",                                   "Economy",     TRUE,
+  "oil_rents",      "NY.GDP.PETR.RT.ZS",    "Oil rents (% of GDP)",                         "Resources",   FALSE,
+  "resource_rents", "NY.GDP.TOTL.RT.ZS",    "Total natural resource rents (% of GDP)",      "Resources",   FALSE,
+  "life_exp",       "SP.DYN.LE00.IN",       "Life expectancy at birth (years)",             "Development", FALSE,
+  "urban",          "SP.URB.TOTL.IN.ZS",    "Urban population (% of total)",                "Development", FALSE,
+  "female_lfp",     "SL.TLF.ACTI.FE.ZS",    "Female labor force participation (% of women 15–64, ILO estimate)", "Women", FALSE
+) |>
+  mutate(source = paste("World Bank WDI", code))
 
-wdi_df <- WDI(indicator = c(gdp_pc = gdp_indicator),
-              start = first_year, end = max(vdem_df$year)) |>
-  select(iso3c, year, gdp_pc) |>
-  filter(!is.na(iso3c), iso3c != "")
+# One series per request: asked for together, WDI() can silently drop a series
+# whose request fails
+for (i in seq_len(nrow(compare))) {
+  w <- WDI(indicator = setNames(compare$code[i], compare$id[i]),
+           start = first_year, end = max(vdem_df$year))
+  stopifnot(compare$id[i] %in% names(w))
+  vdem_df <- vdem_df |>
+    left_join(w |> filter(!is.na(iso3c), iso3c != "") |>
+                select(iso3c, year, all_of(compare$id[i])),
+              by = c("iso3c", "year"))
+}
 
-vdem_df <- vdem_df |>
-  left_join(wdi_df, by = c("iso3c", "year"))
-
-# Coverage check: share of V-Dem countries with GDP, by year
+# Coverage: share of V-Dem countries with each variable, last five years
 vdem_df |>
-  group_by(year) |>
-  summarize(share_with_gdp = mean(!is.na(gdp_pc))) |>
-  tail()
+  filter(year > max(year) - 5) |>
+  summarize(across(all_of(compare$id), \(x) round(mean(!is.na(x)), 2)), .by = year)
+
+compare$last_year <- vapply(compare$id, \(v) max(vdem_df$year[!is.na(vdem_df[[v]])]), numeric(1))
+compare
 ```
 
-## 3. Display names
+## 5. Display names
 
 Full names are used in tooltips; short names keep the ranking chart's axis readable.
 
@@ -123,12 +240,12 @@ panel <- vdem_df |>
       .default = country_name
     )
   ) |>
-  select(iso3c, country_name, short_name, region, year,
-         all_of(indicators), gdp_pc) |>
-  arrange(country_name, year)
+  relocate(iso3c, country_name, short_name, region, year) |>
+  arrange(country_name, year) |>
+  as.data.frame()
 ```
 
-## 4. Country polygons
+## 6. Country polygons
 
 Natural Earth codes France and Norway as `-99` in `iso_a3`, so we key on
 `iso_a3_eh` and patch the few remaining special cases.
@@ -170,21 +287,25 @@ missing_geo <- setdiff(unique(panel$iso3c), countries$iso3c)
 missing_geo
 ```
 
-## 5. Save
+## 7. Save
 
 ```{r}
 meta <- list(
-  vdem_version = as.character(packageVersion("vdemdata")),
-  first_year   = min(panel$year),
-  last_year    = max(panel$year),
-  gdp_source   = paste("World Bank WDI", gdp_indicator),
-  gdp_last_year = max(panel$year[!is.na(panel$gdp_pc)]),
-  built        = Sys.Date()
+  vdem_version     = sub("^v", "", vdem_version),
+  vdemlite_version = as.character(packageVersion("vdemlite")),
+  first_year       = min(panel$year),
+  last_year        = max(panel$year),
+  gdp_source       = "World Bank WDI NY.GDP.PCAP.PP.KD",
+  gdp_last_year    = max(panel$year[!is.na(panel$gdp_pc)]),
+  built            = Sys.Date()
 )
 
 dir.create("data", showWarnings = FALSE)
-readr::write_rds(list(countries = countries, panel = panel, meta = meta),
-                 "data/app_data.rds", compress = "xz")
+readr::write_rds(
+  list(countries = countries, panel = panel, indicators = indicators,
+       compare = compare, meta = meta),
+  "data/app_data.rds", compress = "xz"
+)
 
 str(meta)
 file.size("data/app_data.rds") / 1e6  # MB

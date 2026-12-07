@@ -76,7 +76,7 @@
 "v2clprptyw","v2clprptyw_osp","Property rights for women","Women's empowerment",TRUE,"TRUE",""
 "v2clslavem","v2clslavem_osp","Freedom from forced labor for men","Women's empowerment",TRUE,"TRUE",""
 "v2clslavef","v2clslavef_osp","Freedom from forced labor for women","Women's empowerment",TRUE,"TRUE",""
-"v2x_freexp","v2x_freexp","Freedom of expression index","The media",TRUE,"TRUE",""
+"v2x_freexp","v2x_freexp","Freedom of expression index (without alternative sources)","The media",TRUE,"TRUE",""
 "v2x_freexp_altinf","v2x_freexp_altinf","Freedom of Expression and Alternative Sources of Information index","The media",TRUE,"TRUE",""
 "v2xme_altinf","v2xme_altinf","Alternative sources of information index","The media",TRUE,"TRUE",""
 "v2mebias","v2mebias_osp","Media bias","The media",TRUE,"TRUE",""
