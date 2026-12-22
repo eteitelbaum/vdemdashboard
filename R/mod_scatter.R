@@ -2,7 +2,7 @@
 #
 # The card header's "Democracy and…" menu picks the x variable (World Bank:
 # GDP, population, resource rents, life expectancy, urbanization, women's
-# labour force participation). All countries are always plotted. The scope is
+# labour force participation). Only usable pairs are plotted. The scope is
 # emphasised in blue (the whole world, or one region), everything else recedes
 # to gray, and a selected country is drawn in orange with a direct label.
 #
@@ -22,6 +22,24 @@ x_hover <- function(v, id, scale) {
   if (id == "population") return(formatC(v, format = "f", digits = 0, big.mark = ","))
   # Rents: two decimals, so a sliver of oil is not shown as 0.0
   formatC(v, format = "f", digits = if (scale == "log1p") 2 else 1)
+}
+
+# Use the actual plot sample, including the comparison year's coverage and
+# scale restrictions. A missing indicator is outside the denominator.
+scatter_footer <- function(panel, ind, year, x, plotted) {
+  eligible <- panel[panel$year == year & !is.na(panel[[ind]]), c("iso3c", "country_name")]
+  omitted <- eligible$country_name[!eligible$iso3c %in% plotted$iso3c]
+  paste0(
+    x$label, if (x$year != year) paste0(" (", x$year, ", the latest year)"),
+    ". Source: ", x$source, ". ",
+    nrow(plotted), " of ", nrow(eligible), " countries with indicator data included.",
+    if (nrow(plotted) >= 3) paste0(
+      " OLS regression line",
+      switch(x$scale, log = " on log(x)", log1p = " on log(1 + x)", ""), "."
+    ),
+    if (length(omitted)) paste0(" Excluded for this comparison: ",
+                                paste(sort(omitted), collapse = ", "), ".")
+  )
 }
 
 mod_scatter_ui <- function(id, compare) {
@@ -76,13 +94,7 @@ mod_scatter_server <- function(id, panel, compare, year, indicator, scope, mode)
     output$title <- renderText(paste0(indicator_label(indicator()), ", ", year()))
 
     output$footer <- renderText({
-      x <- xvar()
-      paste0(
-        x$label, if (x$year != year()) paste0(" (", x$year, ", the latest year)"),
-        ". Source: ", x$source, ". OLS regression line",
-        switch(x$scale, log = " on log(x)", log1p = " on log(1 + x)", ""),
-        ", all countries."
-      )
+      scatter_footer(panel, indicator(), year(), xvar(), points())
     })
 
     output$plot <- renderPlotly({
